@@ -166,11 +166,35 @@
   .qbadge{display:inline-block;margin-top:8px;font-size:.74rem;font-weight:700;color:#06122a;
     background:var(--gold);border-radius:30px;padding:3px 12px}
   @media(max-width:680px){.qarrow{transform:rotate(90deg);padding:14px 0}}
+
+  /* VIDEO MODE */
+  #playBtn{position:fixed;top:18px;right:18px;z-index:50;cursor:pointer;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));color:#06122a;font-weight:800;
+    border:none;border-radius:50px;padding:12px 22px;font-size:1rem;
+    box-shadow:0 6px 24px rgba(0,229,255,.4);transition:.3s}
+  #playBtn:hover{transform:scale(1.06)}
+  body.cinema{cursor:none}
+  body.cinema #playBtn{display:none}
+  #endCard{position:fixed;inset:0;z-index:60;background:radial-gradient(circle at 50% 40%,#1b2350,#070a1c);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    opacity:0;pointer-events:none;transition:opacity 1.2s}
+  #endCard.show{opacity:1}
+  #endCard .ec-logo{font-size:5rem;animation:bob 2.4s ease-in-out infinite;filter:drop-shadow(0 0 25px var(--accent))}
+  #endCard h2{font-size:clamp(1.8rem,5vw,3.2rem);margin:18px 0 10px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2),var(--gold));-webkit-background-clip:text;background-clip:text;color:transparent}
+  #endCard p{color:var(--muted);font-size:1.1rem}
 </style>
 </head>
 <body>
 
 <div class="stars" id="stars"></div>
+
+<button id="playBtn" onclick="startCinema()">🎬 Mode vidéo</button>
+<div id="endCard">
+  <div class="ec-logo">🤖</div>
+  <h2>Les Petits Génies de la Robotique</h2>
+  <p>Merci ! 💙 · facebook.com/lespetitsgeniesdelarobotique</p>
+</div>
 
 <!-- HERO -->
 <section class="hero">
@@ -320,11 +344,6 @@
   <a href="https://www.facebook.com/lespetitsgeniesdelarobotique/" target="_blank" rel="noopener noreferrer">Suivez-nous sur Facebook →</a>
 </section>
 
-<div class="note">
-  ✅ Chiffres confirmés : <b>+1000 enfants</b>, <b>80+ compétitions</b>, <b>45+ titres</b> · Académies : <b>Metz</b> 🇫🇷 &amp; <b>Kirchberg</b> 🇱🇺.<br>
-  💡 Reste optionnel : le <b>nom complet du MRC</b> et tout titre précis à mettre en avant.
-</div>
-
 <footer>
   © 2015–2026 Les Petits Génies de la Robotique · Tunisie 🇹🇳 · France 🇫🇷 · Luxembourg 🇱🇺 · Fait avec 💙 pour nos petits génies
 </footer>
@@ -358,6 +377,85 @@
     const t=setInterval(()=>{cur+=step;if(cur>=to){cur=to;clearInterval(t)}
       el.textContent=Math.floor(cur)+suf;},25);
   }
+
+  /* ===== MODE VIDÉO : musique Web Audio + défilement auto ===== */
+  let actx, master, schedHandle, nextBar, cinemaOn=false;
+  // Progression I–V–vi–IV (Do–Sol–Lam–Fa) — joyeuse et inspirante
+  const CHORDS=[
+    [261.63,329.63,392.00],
+    [196.00,246.94,392.00],
+    [220.00,261.63,329.63],
+    [174.61,220.00,261.63]
+  ];
+  const CHORD_DUR=2, BAR=CHORDS.length*CHORD_DUR;
+
+  function tone(freq,t,dur,type,peak,atk,rel){
+    const o=actx.createOscillator(), g=actx.createGain();
+    o.type=type; o.frequency.value=freq;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.linearRampToValueAtTime(peak,t+atk);
+    g.gain.setValueAtTime(peak,Math.max(t+atk,t+dur-rel));
+    g.gain.linearRampToValueAtTime(0.0001,t+dur);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t+dur+0.03);
+  }
+  function scheduleBar(t0){
+    CHORDS.forEach((ch,i)=>{
+      const t=t0+i*CHORD_DUR;
+      ch.forEach(f=>tone(f,t,CHORD_DUR,'triangle',0.05,0.5,0.7));      // pad
+      tone(ch[0]/2,t,CHORD_DUR,'sine',0.10,0.05,0.3);                  // basse
+      const pat=[ch[0],ch[2],ch[1],ch[2]];                            // arpège
+      pat.forEach((f,j)=>tone(f*2,t+j*0.5,0.45,'triangle',0.045,0.02,0.15));
+    });
+  }
+  function startMusic(){
+    actx=new (window.AudioContext||window.webkitAudioContext)();
+    master=actx.createGain(); master.gain.value=0.0001;
+    const lp=actx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600;
+    master.connect(lp).connect(actx.destination);
+    master.gain.linearRampToValueAtTime(0.5,actx.currentTime+1.5);
+    nextBar=actx.currentTime+0.1;
+    schedHandle=setInterval(()=>{ while(nextBar<actx.currentTime+0.6){ scheduleBar(nextBar); nextBar+=BAR; } },180);
+  }
+  function stopMusic(){
+    if(!actx) return;
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setValueAtTime(master.gain.value,actx.currentTime);
+    master.gain.linearRampToValueAtTime(0.0001,actx.currentTime+1.8);
+    clearInterval(schedHandle);
+    setTimeout(()=>{ try{actx.close()}catch(e){} actx=null; },2200);
+  }
+
+  const DURATION=80000; // ~80s de défilement
+  function startCinema(){
+    if(cinemaOn) return; cinemaOn=true;
+    document.body.classList.add('cinema');
+    if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+    window.scrollTo(0,0);
+    startMusic();
+    const maxScroll=()=>document.documentElement.scrollHeight-window.innerHeight;
+    const t0=performance.now();
+    function frame(now){
+      if(!cinemaOn) return;
+      const p=Math.min(1,(now-t0)/DURATION);
+      window.scrollTo(0,maxScroll()*p);
+      if(p<1) requestAnimationFrame(frame); else finishCinema();
+    }
+    requestAnimationFrame(frame);
+  }
+  function finishCinema(){
+    document.getElementById('endCard').classList.add('show');
+    stopMusic();
+    setTimeout(endCinema,4000);
+  }
+  function endCinema(){
+    cinemaOn=false;
+    document.body.classList.remove('cinema');
+    document.getElementById('endCard').classList.remove('show');
+    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  }
+  // Échap pour arrêter
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&cinemaOn){ stopMusic(); endCinema(); }});
 </script>
 </body>
 </html>
